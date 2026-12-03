@@ -1,7 +1,7 @@
 import { db } from "ponder:api";
 import schema from "ponder:schema";
 import { Hono } from "hono";
-import { and, asc, desc, eq, inArray, sql } from "ponder";
+import { and, asc, desc, eq, inArray, or, sql } from "ponder";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 import { serializeOrder, serializeTrade } from "../serializers";
@@ -31,6 +31,9 @@ const myOrdersQuerySchema = paginationQuerySchema.extend({
 });
 const teamOpenOrdersBodySchema = paginationQuerySchema.extend({
   makers: z.array(hexSchema).min(1).max(50_000),
+  marketMakers: z.array(hexSchema).max(50_000).default([]),
+  nonMarketDefaultMakers: z.array(hexSchema).max(50_000).default([]),
+  downlineVisibleMakers: z.array(hexSchema).max(50_000).default([]),
   side: orderSideSchema,
 });
 
@@ -98,15 +101,64 @@ orderRoutes.post(
       return fail(c, 401, "UNAUTHORIZED");
     }
 
-    const { makers, page, pageSize, side } = c.req.valid("json");
+    const {
+      makers,
+      marketMakers,
+      nonMarketDefaultMakers,
+      downlineVisibleMakers,
+      page,
+      pageSize,
+      side,
+    } = c.req.valid("json");
     const normalizedMakers = Array.from(
       new Set(makers.map((maker) => maker.toLowerCase() as `0x${string}`)),
     );
+    const normalize = (items: `0x${string}`[]) =>
+      Array.from(new Set(items.map((item) => item.toLowerCase() as `0x${string}`)));
+    const normalizedMarketMakers = normalize(marketMakers);
+    const normalizedNonMarketDefaultMakers = normalize(nonMarketDefaultMakers);
+    const normalizedDownlineVisibleMakers = normalize(downlineVisibleMakers);
+    const visibilityConditions: SQL[] = [
+      and(
+        eq(schema.order.visibilityScope, "default"),
+        inArray(schema.order.maker, normalizedMakers),
+      )!,
+    ];
+    if (normalizedMarketMakers.length > 0) {
+      visibilityConditions.push(
+        and(
+          eq(schema.order.visibilityScope, "global"),
+          inArray(schema.order.maker, normalizedMarketMakers),
+        )!,
+      );
+      if (normalizedDownlineVisibleMakers.length > 0) {
+        visibilityConditions.push(
+          and(
+            eq(schema.order.visibilityScope, "downline"),
+            inArray(schema.order.maker, normalizedMarketMakers),
+            inArray(schema.order.maker, normalizedDownlineVisibleMakers),
+          )!,
+        );
+      }
+    }
+    if (normalizedNonMarketDefaultMakers.length > 0) {
+      visibilityConditions.push(
+        and(
+          or(
+            eq(schema.order.visibilityScope, "global"),
+            eq(schema.order.visibilityScope, "downline"),
+          ),
+          inArray(schema.order.maker, normalizedNonMarketDefaultMakers),
+        )!,
+      );
+    }
     const where = and(
-      inArray(schema.order.maker, normalizedMakers),
       eq(schema.order.status, "open"),
       eq(schema.order.visible, true),
       eq(schema.order.side, side),
+      side === "buy"
+        ? or(...visibilityConditions)
+        : inArray(schema.order.maker, normalizedMakers),
     );
     const orderBy =
       side === "sell"

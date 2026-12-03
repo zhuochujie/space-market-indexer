@@ -9,6 +9,7 @@ export const serializeOrder = (order: typeof schema.order.$inferSelect) => ({
   price: order.price.toString(),
   status: order.status,
   visible: order.visible,
+  visibilityScope: order.visibilityScope,
   transactionHash: order.transactionHash,
   logIndex: order.logIndex,
   createdAt: order.createdAt,

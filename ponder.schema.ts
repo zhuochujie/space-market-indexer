@@ -6,6 +6,11 @@ export const orderStatus = onchainEnum("order_status", [
   "filled",
   "cancelled",
 ]);
+export const orderVisibilityScope = onchainEnum("order_visibility_scope", [
+  "default",
+  "global",
+  "downline",
+]);
 
 export const order = onchainTable(
   "order",
@@ -18,6 +23,7 @@ export const order = onchainTable(
     price: t.bigint().notNull(),
     status: orderStatus().notNull(),
     visible: t.boolean().notNull(),
+    visibilityScope: orderVisibilityScope().notNull(),
     transactionHash: t.hex().notNull(),
     logIndex: t.integer().notNull(),
     createdAt: t.integer().notNull(),
@@ -32,6 +38,7 @@ export const order = onchainTable(
       table.side,
       table.status,
       table.visible,
+      table.visibilityScope,
     ),
   }),
 );

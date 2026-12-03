@@ -5,6 +5,20 @@ const toOrderSide = (side: number) => (side === 0 ? "buy" : "sell");
 const toTimestamp = (timestamp: bigint) => Number(timestamp);
 const getTradeId = (transactionHash: `0x${string}`, logIndex: number) =>
   `${transactionHash}-${logIndex}`;
+const ORDER_VISIBILITY_MAGIC = "0x53505631";
+const getVisibilityScope = (
+  orderId: `0x${string}`,
+  side: number,
+  visible: boolean,
+) => {
+  if (side !== 0 || !visible) return "default" as const;
+  const normalized = orderId.toLowerCase();
+  if (!normalized.startsWith(ORDER_VISIBILITY_MAGIC)) return "default" as const;
+  const flag = normalized.slice(10, 12);
+  if (flag === "01") return "global" as const;
+  if (flag === "02") return "downline" as const;
+  return "default" as const;
+};
 
 ponder.on("TokenExchange:OrderPlaced", async ({ event, context }) => {
   const { orderId, maker, side, spaceAmount, price, visible } = event.args;
@@ -20,6 +34,7 @@ ponder.on("TokenExchange:OrderPlaced", async ({ event, context }) => {
       price,
       status: "open",
       visible,
+      visibilityScope: getVisibilityScope(orderId, side, visible),
       transactionHash: event.transaction.hash,
       logIndex: event.log.logIndex,
       createdAt: toTimestamp(event.block.timestamp),
